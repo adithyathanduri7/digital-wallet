@@ -59,4 +59,6 @@ jobs:
           npm install
           npm run build
       - name: Validate compose file
-        run: docker compose config --quiet
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
