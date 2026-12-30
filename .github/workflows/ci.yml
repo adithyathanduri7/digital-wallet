@@ -16,10 +16,10 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - name: Ruff lint
         working-directory: backend
-        run: ruff check .
+        run: python -m ruff check .
       - name: Ruff format check
         working-directory: backend
-        run: ruff format --check .
+        run: python -m ruff format --check .
 
   test:
     runs-on: ubuntu-latest
@@ -31,7 +31,7 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - name: Pytest with coverage (SQLite fallback)
         working-directory: backend
-        run: pytest --cov=app --cov-report=term-missing
+        run: python -m pytest --cov=app --cov-report=term-missing
 
   build:
     runs-on: ubuntu-latest
@@ -43,6 +43,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - run: pip install -r backend/requirements.txt
       - name: Verify backend package and migration
         working-directory: backend
         env:
@@ -51,7 +52,7 @@ jobs:
           WEBHOOK_WORKER_ENABLED: "false"
         run: |
           python -m compileall -q app migrations
-          alembic upgrade head
+          python -m alembic upgrade head
       - name: Build frontend
         working-directory: frontend
         run: |
