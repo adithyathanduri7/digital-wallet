@@ -14,3 +14,12 @@ frontend/dist/
 .DS_Store
 ALL_FILES.md
 *.egg-info/
+
+# Keep the GitHub repo root minimal (backend/, frontend/, .gitignore, README.md)
+/.github/
+/.vscode/
+/k6/
+/.env.example
+/.gitattributes
+/Makefile
+/docker-compose.yml
