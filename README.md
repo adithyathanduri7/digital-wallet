@@ -1,8 +1,10 @@
 # Digital Wallet & Double-Entry Ledger
 
-A clean, production-shaped double-entry digital wallet built with FastAPI and SQLAlchemy.
+A double-entry digital wallet I built with FastAPI, SQLAlchemy, and React.
 Create accounts, move money with idempotent transfers, verify balances with reconciliation,
-and explore the ledger from a React dashboard — with a warm, editorial interface.
+and browse the ledger from a simple dashboard.
+
+Built by **Thanduri Adithya** ([@adithyathanduri7](https://github.com/adithyathanduri7))
 
 Python FastAPI SQLite PostgreSQL Redis React
 
@@ -10,16 +12,17 @@ Overview · Features · Architecture · Getting Started · Structure · Roadmap
 
 ## 📖 Overview
 
-Digital Wallet is a full-stack ledger application covering the complete money-movement
-workflow: account creation, decimal-only balances, idempotent transfers, append-only
-journal entries, balance reconciliation, signed webhooks, rate limiting, and observability.
+I built this as a hands-on project to get money handling right: account creation,
+decimal-only balances, idempotent transfers, append-only journal entries, balance
+reconciliation, signed webhooks, and rate limiting — plus a small React dashboard to
+see everything happen.
 
 Every movement of money is recorded as a balanced `JournalEntry` with two `LedgerLine`
 rows (one debit, one credit, equal `Numeric(20,4)` amounts). `accounts.balance` is a
-materialized convenience value that can always be verified by reconciliation.
+cached convenience value that reconciliation can always verify against the ledger.
 
-The repository is deliberately organized into two layers — `backend/` for all Python and
-data, `frontend/` for the React UI — so the codebase stays easy to navigate and extend.
+The code is split into two folders — `backend/` for the Python API and `frontend/` for
+the React UI — so each side is easy to find and work on.
 
 ## ✨ Features
 
@@ -267,10 +270,9 @@ digital-wallet/
 
 ## 🎨 Design
 
-The React dashboard uses a clean, readable layout: a dark sidebar with soft neutral
-surfaces, tabular fixed-4-decimal money values, inline status badges, and Recharts
-visualizations for balances and ledger activity. Loading, empty, and error states are
-handled explicitly with TanStack Query cache invalidation after every mutation.
+I kept the dashboard simple: a dark sidebar, neutral surfaces, fixed-4-decimal money
+values, and Recharts views of balances and ledger activity. TanStack Query handles
+caching and refreshes the data after each mutation.
 
 ## 🧪 Tools by aspect
 
@@ -316,8 +318,16 @@ handled explicitly with TanStack Query cache invalidation after every mutation.
 - WebSocket / SSE live balance updates
 - Deployment guide (Render / Railway / Fly.io)
 
+## 👤 Author
+
+**Thanduri Adithya** — [@adithyathanduri7](https://github.com/adithyathanduri7)
+
+Built as a personal learning project to explore ledger correctness, database locking,
+idempotency, and full-stack API design.
+
 ## 🤝 Contributing
 
-Fork the repository, create a branch (`git checkout -b feature/your-feature`),
-commit your changes, push the branch, and open a pull request. Run `pytest` and `ruff`
-before submitting.
+This is my personal project, and I'm happy to get suggestions or bug reports. Open an
+issue if something breaks or if there's a feature you'd like to see. If you want to
+contribute code, fork the repo, make your change on a branch, and send a pull request —
+please run `python -m pytest` and `python -m ruff check .` from `backend/` first.
