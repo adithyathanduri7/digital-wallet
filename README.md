@@ -1,26 +1,70 @@
 # Digital Wallet & Double-Entry Ledger
 
-A production-shaped, runnable double-entry wallet: FastAPI + SQLAlchemy 2.0 + Alembic +
-PostgreSQL + Redis, with idempotent transfers, deadlock-free row locking, HMAC-SHA256
-webhooks, balance reconciliation, Prometheus metrics, a k6 load test, and a React dashboard.
+A clean, production-shaped double-entry digital wallet built with FastAPI and SQLAlchemy.
+Create accounts, move money with idempotent transfers, verify balances with reconciliation,
+and explore the ledger from a React dashboard — with a warm, editorial interface.
+
+Python FastAPI SQLite PostgreSQL Redis React
+
+Overview · Features · Architecture · Getting Started · Structure · Roadmap
+
+## 📖 Overview
+
+Digital Wallet is a full-stack ledger application covering the complete money-movement
+workflow: account creation, decimal-only balances, idempotent transfers, append-only
+journal entries, balance reconciliation, signed webhooks, rate limiting, and observability.
 
 Every movement of money is recorded as a balanced `JournalEntry` with two `LedgerLine`
-rows (one debit, one credit, equal `Numeric(20,4)` amounts). Cached `accounts.balance`
-is a materialized convenience value that can always be verified by reconciliation.
+rows (one debit, one credit, equal `Numeric(20,4)` amounts). `accounts.balance` is a
+materialized convenience value that can always be verified by reconciliation.
 
-## Architecture
+The repository is deliberately organized into two layers — `backend/` for all Python and
+data, `frontend/` for the React UI — so the codebase stays easy to navigate and extend.
+
+## ✨ Features
+
+| Feature | Description |
+| --- | --- |
+| Account management | Create and list accounts with ISO-4217 currencies and 4-decimal balances; opening balances create a balanced entry against a system funding account. |
+| Double-entry ledger | Every transfer writes one balanced `JournalEntry` and two `LedgerLine` rows; debit sum always equals credit sum. |
+| Idempotent transfers | `Idempotency-Key` header + SHA-256 request hash caches responses; replays return `200` with `X-Idempotent-Replay: true`, conflicting payloads return `409`. |
+| Deadlock-free locking | Source and destination accounts are locked with `SELECT ... FOR UPDATE` in ascending ID order inside one transaction. |
+| No floating-point money | `Numeric(20,4)` in the database, Pydantic `Decimal` validation (floats rejected), JSON serialized as fixed 4-decimal strings. |
+| Reconciliation | Recomputes balances from `ledger_lines`, persists run history and any discrepancies. |
+| Rate limiting | Redis Lua sliding-window limiter with an automatic in-memory fallback when Redis is offline. |
+| Signed webhooks | HMAC-SHA256 `X-Signature` / `X-Timestamp` verification with replay window, plus durable outbound delivery with exponential-backoff retries. |
+| Observability | `/health`, Prometheus text `/metrics`, `X-Request-ID`, and `X-Process-Time-Ms` on every response. |
+| Interactive docs | FastAPI Swagger UI at `/docs` and OpenAPI schema at `/openapi.json`. |
+| Separated layers | Backend code, migrations, and tests live apart from the React/Vite frontend. |
+
+## 🏗 Architecture
+
+```text
+digital-wallet/
+├── backend/    →  FastAPI app, SQLAlchemy models, Alembic migrations, tests
+└── frontend/   →  React + TypeScript dashboard (Vite, Tailwind, TanStack Query, Recharts)
+```
+
+| Layer | Contents | Responsibility |
+| --- | --- | --- |
+| `backend/` | `app/`, `migrations/`, `tests/`, `requirements.txt`, `pyproject.toml`, `Dockerfile` | API routes, ledger invariants, rate limiter, webhooks, reconciliation, database migrations |
+| `frontend/` | `src/`, `index.html`, `package.json`, `vite.config.ts`, `tailwind.config.js`, `Dockerfile` | Accounts, transfers, ledger explorer, reconciliation dashboard; proxies `/api` to `:8000` |
+
+The React app calls the FastAPI backend over HTTP; there is no separate backend framework
+or Node.js requirement to run the API itself.
+
+### Money flow
 
 ```mermaid
 flowchart LR
-  UI["React + Vite dashboard<br/>TanStack Query · Recharts"] -->|HTTP /api/v1| API["FastAPI app<br/>middleware: request-id, rate limit, CORS"]
-  K6["k6 load generator"] -->|Idempotency-Key| API
+  UI["React + Vite dashboard<br/>TanStack Query · Recharts"] -->|HTTP /api/v1| API["FastAPI app<br/>request-id · rate limit · CORS"]
   API --> LEDGER["ledger.py<br/>Decimal-only double-entry<br/>SELECT ... FOR UPDATE (id ASC)"]
   API --> RECON["reconciliation.py"]
   API --> SEC["security.py<br/>HMAC-SHA256 + replay window"]
   API --> WH["webhooks.py<br/>signed dispatcher + backoff"]
-  LEDGER --> PG[("PostgreSQL 16")]
-  RECON --> PG
-  WH --> PG
+  LEDGER --> DB[("PostgreSQL 16 (or SQLite offline)")]
+  RECON --> DB
+  WH --> DB
   API --> REDIS[("Redis 7<br/>Lua sliding-window limiter")]
   REDIS -. offline fallback .-> MEM["in-memory limiter"]
   WH -->|X-Signature| TARGET["Webhook receiver"]
@@ -32,61 +76,110 @@ flowchart LR
 | --- | --- |
 | No floating-point money | `Numeric(20,4, asdecimal=True)` in DB; Pydantic `Decimal` inputs (floats rejected); `Decimal` arithmetic in Python; JSON money serialized as fixed 4-dp strings |
 | Balanced entries | `verify_balanced_lines()` checks `sum(debits) == sum(credits) > 0` before commit |
-| Non-negative account balances | `CHECK (balance >= 0 OR is_system = true)` — opening balances debit a system funding account so all entries stay balanced |
-| No deadlocks | `SELECT ... FOR UPDATE ORDER BY accounts.id ASC` — both source and destination are locked in deterministic ascending ID order |
-| Exactly-once transfers | `Idempotency-Key` header + unique `idempotency_keys.key` storing SHA-256 request hash and cached JSON response; replay returns `200` with `X-Idempotent-Replay: true` |
-| Atomicity | Entire transfer (balance update, journal entry, ledger lines, transfer row, webhook delivery row, idempotency response) commits in one DB transaction; any failure rolls back everything including the idempotency reservation |
+| Non-negative balances | `CHECK (balance >= 0 OR is_system = true)` — opening balances debit a system funding account so all entries stay balanced |
+| No deadlocks | `SELECT ... FOR UPDATE ORDER BY accounts.id ASC` — both accounts locked in deterministic ascending ID order |
+| Exactly-once transfers | `Idempotency-Key` header + unique `idempotency_keys.key` storing SHA-256 request hash and cached JSON response |
+| Atomicity | Balance update, journal entry, ledger lines, transfer row, webhook delivery row, and idempotency response commit in one DB transaction; any failure rolls back everything |
 
-## Quickstart
+## 🛠 Tech Stack
 
-### Docker Compose (recommended)
+| Area | Technology |
+| --- | --- |
+| Language | Python 3.11+ (3.14 verified locally) · TypeScript 5 |
+| API framework | FastAPI + Uvicorn (`uvicorn[standard]`) |
+| Data access | SQLAlchemy 2.0 (`Mapped`, `select`), Alembic migrations |
+| Database | SQLite (offline default) · PostgreSQL 16 via `psycopg[binary]` 3 (production) |
+| Rate limiting | Redis 7 Lua sliding-window ZSET + in-memory fallback |
+| Validation & settings | Pydantic v2, pydantic-settings, python-dotenv |
+| Frontend | React 18, Vite 6, Tailwind CSS 3, TanStack Query 5, Recharts 2 |
+| Testing & linting | pytest, pytest-cov, FastAPI `TestClient`, Ruff, `tsc --noEmit` |
+| Containers | Docker + Docker Compose, nginx:alpine static frontend proxy |
+
+## 🚀 Getting Started
+
+### Prerequisites
+
+- Python 3.11+ and Git
+- Node.js 20 LTS (optional — only for the React dashboard)
+- PostgreSQL 16 and Redis 7 (optional — SQLite and in-memory fallback work offline)
+
+### 1. Clone the repository
 
 ```bash
-cp .env.example .env
-docker compose up --build -d
+git clone https://github.com/adithyathanduri7/digital-wallet.git
+cd digital-wallet
 ```
 
-- Dashboard: <http://localhost:5173>
-- API docs (Swagger): <http://localhost:8000/docs>
-- Health: <http://localhost:8000/health>
-- Metrics: <http://localhost:8000/metrics>
+### 2. Create and activate a virtual environment
 
-Backend applies `alembic upgrade head` on container start.
+Windows (PowerShell):
 
-### Local development (offline-capable)
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+> If `Activate.ps1` is blocked by PowerShell's execution policy, don't activate it — just
+> call `.\.venv\Scripts\python.exe` directly as shown below.
+
+macOS / Linux:
 
 ```bash
 cd backend
-python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-
-# Runs without Postgres/Redis using SQLite + in-memory rate limiter:
-DATABASE_URL=sqlite:///./wallet.db INIT_DB_ON_STARTUP=true WEBHOOK_WORKER_ENABLED=false \
-  uvicorn app.main:app --reload --reload-dir app --port 8000
-
-# Tests & lint:
-pytest --cov=app
-ruff check . && ruff format --check .
-
-# Alembic (PostgreSQL or SQLite):
-alembic upgrade head
 ```
 
-Frontend:
+### 3. Start the API
+
+SQLite tables are created automatically on startup, so no database setup is needed:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --reload-dir app
+```
+
+macOS / Linux:
+
+```bash
+uvicorn app.main:app --reload --reload-dir app
+```
+
+- Interactive docs: <http://127.0.0.1:8000/docs>
+- Health: <http://127.0.0.1:8000/health>
+- Metrics: <http://127.0.0.1:8000/metrics>
+
+`--reload-dir app` limits auto-reload to `app/` so writes inside `.venv` never cause restart loops.
+
+### 4. Try a transfer in Swagger
+
+1. `POST /api/v1/accounts` → `{"name":"Alice","account_number":"ACCT-ALICE","currency":"USD","initial_balance":"100.0000"}` → note the returned `id`.
+2. `POST /api/v1/accounts` → `{"name":"Bob","account_number":"ACCT-BOB","currency":"USD"}` → note the returned `id`.
+3. `POST /api/v1/transfers` with header `Idempotency-Key: test-1` → `{"source_account_id":2,"destination_account_id":3,"amount":"25.5000","currency":"USD"}`.
+4. `GET /api/v1/accounts` → Alice `74.5000`, Bob `25.5000`. Calling the transfer again with the same key returns `200` + `X-Idempotent-Replay: true` without debiting twice.
+
+### 5. Run the frontend (optional)
 
 ```bash
 cd frontend
 npm install
-npm run dev    # proxies /api to localhost:8000
+npm run dev    # proxies /api to http://localhost:8000
 ```
 
-Load test:
+Open <http://localhost:5173>.
+
+### 6. Run the test suite
 
 ```bash
-BASE_URL=http://localhost:8000 k6 run k6/transfer.js
+cd backend
+python -m pytest -q
+python -m ruff check .
+python -m ruff format --check .
+python -m alembic upgrade head
 ```
 
-## API reference
+## 🧭 API reference
 
 All JSON money values are **strings** with exactly four decimals (e.g. `"12.3400"`).
 
@@ -94,7 +187,7 @@ All JSON money values are **strings** with exactly four decimals (e.g. `"12.3400
 | --- | --- | --- |
 | `GET` | `/health` | DB and rate-limiter backend health |
 | `GET` | `/metrics` | Prometheus text-format counters |
-| `POST` | `/api/v1/accounts` | Create account (`name`, optional `account_number`, `currency`, `initial_balance`); positive opening balance creates a balanced journal entry against the system funding account |
+| `POST` | `/api/v1/accounts` | Create account (`name`, optional `account_number`, `currency`, `initial_balance`) |
 | `GET` | `/api/v1/accounts` | List accounts with cached balances |
 | `POST` | `/api/v1/transfers` | **Requires `Idempotency-Key`** header; creates a balanced debit/credit transfer |
 | `GET` | `/api/v1/transfers` | Latest 100 transfers |
@@ -105,23 +198,10 @@ All JSON money values are **strings** with exactly four decimals (e.g. `"12.3400
 | `POST` | `/api/v1/webhooks/events` | Receive a signed event (`event_id`, `event_type`, `data`), deduplicated by `event_id` |
 | `GET` | `/api/v1/webhooks/deliveries` | Outbound delivery / retry state |
 
-Example:
-
-```bash
-curl -X POST http://localhost:8000/api/v1/accounts \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Alice","initial_balance":"250.0000"}'
-
-curl -X POST http://localhost:8000/api/v1/transfers \
-  -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: 7b7e99c2-4d9a-4f1e-9a1e-000000000001' \
-  -d '{"source_account_id":1,"destination_account_id":2,"amount":"42.5000","currency":"USD"}'
-```
-
 ### Headers & errors
 
 - `X-Request-ID`: echoed from request or generated; included in responses.
-- `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`: sliding-window limiter via Redis Lua script (in-memory fallback if Redis is unreachable).
+- `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`: sliding-window limiter (Redis Lua or in-memory fallback).
 - `X-Idempotent-Replay: true`: response served from `idempotency_keys` without re-executing the transfer.
 - Errors return `{"error": {"code": "...", "message": "..."}}` with codes such as `insufficient_funds` (409), `idempotency_conflict` (409), `account_not_found` (404), `invalid_signature` (401), `signature_expired` (401), `rate_limit_exceeded` (429).
 
@@ -129,39 +209,115 @@ curl -X POST http://localhost:8000/api/v1/transfers \
 
 `X-Signature: v1=<hex(HMAC_SHA256(secret, f"{timestamp}.{raw_body}"))>` and
 `X-Timestamp: <unix_seconds>`. Verification uses `hmac.compare_digest` and rejects
-timestamps older/newer than `REPLAY_WINDOW_SECONDS` (default 300). Outbound deliveries
-retry with exponential backoff (`2^attempt` seconds) up to `WEBHOOK_MAX_ATTEMPTS`.
+timestamps outside `REPLAY_WINDOW_SECONDS` (default 300). Outbound deliveries retry with
+exponential backoff (`2^attempt` seconds) up to `WEBHOOK_MAX_ATTEMPTS`.
 
-## Tools by aspect
+## 📁 Project Structure
+
+```text
+digital-wallet/
+│
+├── backend/                          # ── BACKEND ──────────────────
+│   ├── requirements.txt              # Python dependencies
+│   ├── pyproject.toml                # Ruff + pytest configuration
+│   ├── alembic.ini                   # Alembic configuration
+│   ├── Dockerfile
+│   │
+│   ├── app/                          # FastAPI application
+│   │   ├── config.py                 # pydantic-settings (env / .env)
+│   │   ├── db.py                     # Engine, SessionLocal, Base, SQLite PRAGMAs
+│   │   ├── models.py                 # Account, JournalEntry, LedgerLine, Transfer, ...
+│   │   ├── schemas.py                # Pydantic v2 request/response models
+│   │   ├── errors.py                 # Structured error responses
+│   │   ├── ledger.py                 # Double-entry transfer + FOR UPDATE + idempotency
+│   │   ├── reconciliation.py         # Balance recomputation and discrepancy checks
+│   │   ├── rate_limit.py             # Redis Lua sliding window + memory fallback
+│   │   ├── security.py               # HMAC signing/verification
+│   │   ├── webhooks.py               # Signed delivery dispatcher + retries
+│   │   ├── metrics.py                # Prometheus counters
+│   │   └── main.py                   # Routes, middleware, lifespan
+│   │
+│   ├── migrations/                   # Alembic env + 0001_initial
+│   └── tests/                        # 20 pytest tests (ledger, locks, rate limit, HMAC, reconciliation)
+│
+├── frontend/                         # ── FRONTEND ─────────────────
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.ts
+│   ├── tailwind.config.js
+│   ├── tsconfig.json
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   └── src/
+│       ├── main.tsx
+│       ├── App.tsx
+│       ├── api.ts                    # Typed API client + idempotency key generator
+│       ├── types.ts
+│       ├── index.css
+│       └── components/
+│           ├── AccountsPanel.tsx
+│           ├── TransfersPanel.tsx
+│           ├── LedgerPanel.tsx
+│           ├── ReconciliationPanel.tsx
+│           └── Panel.tsx
+│
+├── .gitignore
+└── README.md
+```
+
+## 🎨 Design
+
+The React dashboard uses a clean, readable layout: a dark sidebar with soft neutral
+surfaces, tabular fixed-4-decimal money values, inline status badges, and Recharts
+visualizations for balances and ledger activity. Loading, empty, and error states are
+handled explicitly with TanStack Query cache invalidation after every mutation.
+
+## 🧪 Tools by aspect
 
 | Aspect | Tool / technology | Role in this project |
 | --- | --- | --- |
-| Language / runtime | Python 3.11–3.12 | Backend services, tests, Alembic migrations; Node 20 for frontend build |
-| API framework | FastAPI 0.115 + Uvicorn (standard) | Async ASGI HTTP routes, Pydantic validation, OpenAPI docs, lifespan worker |
+| Language / runtime | Python 3.11+ · TypeScript 5 | Backend services, tests, Alembic migrations; frontend UI |
+| API framework | FastAPI + Uvicorn (standard) | Async ASGI HTTP routes, Pydantic validation, OpenAPI docs, lifespan worker |
 | ORM / data access | SQLAlchemy 2.0 (`Mapped`, `select`) | Declarative models, typed sessions, `with_for_update()`, unit-of-work transactions |
 | Migrations | Alembic 1.14 | `migrations/versions/0001_initial.py`, `env.py` bound to `Base.metadata` and `Settings` |
-| Database | PostgreSQL 16 (`psycopg[binary]` 3) | Durable `Numeric(20,4)` ledger, FK/check constraints, row-level `FOR UPDATE` locks |
+| Database | PostgreSQL 16 (`psycopg[binary]` 3), SQLite | Durable `Numeric(20,4)` ledger, FK/check constraints, row-level `FOR UPDATE` locks; SQLite offline default |
 | Cache / rate limiting | Redis 7 (`redis` 5) | Atomic Lua sliding-window ZSET limiter; automatic in-memory fallback offline |
 | Sync / locking | `SELECT ... FOR UPDATE ORDER BY accounts.id ASC` + DB transactions | Deadlock-free deterministic lock acquisition; single-transaction atomic commit/rollback |
 | Idempotency | `Idempotency-Key` + unique `idempotency_keys` table + SHA-256 request hash | Replay cached responses, reject conflicting payloads, rollback reservation on business failure |
 | Security / signing | `hmac` + `hashlib.sha256` + `hmac.compare_digest` | `X-Signature` / `X-Timestamp` HMAC webhook signing, constant-time verification, replay window |
 | Validation / settings | Pydantic v2 + pydantic-settings + python-dotenv | Decimal-only input validation, `.env` configuration, fixed 4-dp string serialization |
 | Testing | pytest + pytest-cov + FastAPI `TestClient` + httpx `MockTransport` | Invariant, idempotency, lock-order SQL, rate-limit, HMAC, reconciliation, webhook tests |
-| Load testing | k6 | `k6/transfer.js` account seeding, concurrent transfers, p95 latency / error-rate thresholds |
 | Linting / types | Ruff (E, F, I, UP, B) + TypeScript strict (`tsc --noEmit`) | Backend lint/format gate and frontend static type checking |
 | Frontend | React 18 + TypeScript + Vite 6 + Tailwind CSS 3 + TanStack Query 5 + Recharts 2 | Dashboard for accounts, transfers, ledger, reconciliation with live charts |
 | Observability | Prometheus text `/metrics` counters + `X-Request-ID` + `X-Process-Time-Ms` + `/health` | Request, transfer, reconciliation and webhook counters; per-request tracing header |
-| CI/CD | GitHub Actions | `lint`, `test` (with coverage), `build` (Alembic, frontend, compose validation) |
 | Containerization | Docker + Docker Compose (nginx:alpine static frontend proxy) | Reproducible postgres/redis/backend/frontend stack, healthchecks, named volume |
 
-## Testing & SQLite caveat
+## 🩺 Troubleshooting
 
-`tests/conftest.py` uses a temporary SQLite database so `pytest` runs with zero external
-services. SQLite does not support row-level `FOR UPDATE`; SQLAlchemy's SQLite dialect
-silently omits the clause. The PostgreSQL lock clause and deterministic ordering are
-therefore verified directly by compiling the lock statement against the PostgreSQL
-dialect in `tests/test_ledger.py::test_lock_ordering_is_deterministic_and_uses_for_update`.
-Run against PostgreSQL for true concurrency coverage (e.g. with `k6/transfer.js`).
+| Problem | Fix |
+| --- | --- |
+| `ModuleNotFoundError: No module named 'fastapi'` | Install dependencies: `.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt` and always run via `.\.venv\Scripts\python.exe -m ...`. |
+| `Activate.ps1 cannot be loaded because running scripts is disabled` | PowerShell execution policy is Restricted. Skip activation and call `.\.venv\Scripts\python.exe` directly. |
+| `OSError: [WinError 4551] An Application Control policy has blocked this file` (`psycopg_binary`) | Windows blocked the PostgreSQL binary DLL. Keep the SQLite default `DATABASE_URL=sqlite:///./wallet.db`; PostgreSQL runs in Docker/Linux. |
+| `cd : Cannot find path ...\backend\backend` | You are already inside `backend/`; don't `cd backend` a second time. |
+| Repeated `WatchFiles detected changes in '.venv\...'` restarts | Use `--reload-dir app` so Uvicorn watches only `app/`. |
+| `422 For 'Idempotency-Key': Required field is not provided` | Set the `Idempotency-Key` header when calling `POST /api/v1/transfers`. |
+| `409 duplicate_account_number` | That `account_number` already exists — use a new one or call `GET /api/v1/accounts`. |
+| `422 same_account_transfer` | Source and destination account IDs must differ. |
+| `422` on `amount` | Send money as a decimal string like `"25.5000"` or an integer, never a JSON float. |
+| `ModuleNotFoundError: No module named 'app'` | Run `python -m pytest` / `python -m uvicorn` from inside `backend/`. |
 
-The SQLite engine also enables explicit `BEGIN` and `PRAGMA foreign_keys=ON` so that
-SAVEPOINT-based idempotency reservations and FK constraints behave identically to PostgreSQL.
+## 🗺 Roadmap
+
+- Multi-currency FX conversion with locked exchange rates
+- Double-entry journal export and audit trail search
+- Scheduled and batch payouts
+- Role-based API keys and per-tenant ledger isolation
+- WebSocket / SSE live balance updates
+- Deployment guide (Render / Railway / Fly.io)
+
+## 🤝 Contributing
+
+Fork the repository, create a branch (`git checkout -b feature/your-feature`),
+commit your changes, push the branch, and open a pull request. Run `pytest` and `ruff`
+before submitting.
