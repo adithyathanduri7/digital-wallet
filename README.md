@@ -1,16 +1,30 @@
 # Digital Wallet & Double-Entry Ledger
 
-A double-entry digital wallet I built with FastAPI, SQLAlchemy, and React.
+[![CI](https://github.com/adithyathanduri7/digital-wallet/actions/workflows/ci.yml/badge.svg)](https://github.com/adithyathanduri7/digital-wallet/actions/workflows/ci.yml)
+
+A double-entry digital wallet built with FastAPI, SQLAlchemy, and React.
 Create accounts, move money with idempotent transfers, verify balances with reconciliation,
 and browse the ledger from a simple dashboard.
 
-Built by **Thanduri Adithya** ([@adithyathanduri7](https://github.com/adithyathanduri7))
+**Author:** Thanduri Adithya ([@adithyathanduri7](https://github.com/adithyathanduri7))
 
-Python FastAPI SQLite PostgreSQL Redis React
+## Contents
 
-Overview · Features · Architecture · Getting Started · Structure · Roadmap
+- [Overview](#overview)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Tech Stack](#tech-stack)
+- [Getting Started](#getting-started)
+- [API reference](#api-reference)
+- [Project Structure](#project-structure)
+- [Design](#design)
+- [Tools by aspect](#tools-by-aspect)
+- [Troubleshooting](#troubleshooting)
+- [Roadmap](#roadmap)
+- [Author](#author)
+- [Contributing](#contributing)
 
-## 📖 Overview
+## Overview
 
 I built this as a hands-on project to get money handling right: account creation,
 decimal-only balances, idempotent transfers, append-only journal entries, balance
@@ -24,7 +38,7 @@ cached convenience value that reconciliation can always verify against the ledge
 The code is split into two folders — `backend/` for the Python API and `frontend/` for
 the React UI — so each side is easy to find and work on.
 
-## ✨ Features
+## Features
 
 | Feature | Description |
 | --- | --- |
@@ -40,7 +54,7 @@ the React UI — so each side is easy to find and work on.
 | Interactive docs | FastAPI Swagger UI at `/docs` and OpenAPI schema at `/openapi.json`. |
 | Separated layers | Backend code, migrations, and tests live apart from the React/Vite frontend. |
 
-## 🏗 Architecture
+## Architecture
 
 ```text
 digital-wallet/
@@ -84,7 +98,7 @@ flowchart LR
 | Exactly-once transfers | `Idempotency-Key` header + unique `idempotency_keys.key` storing SHA-256 request hash and cached JSON response |
 | Atomicity | Balance update, journal entry, ledger lines, transfer row, webhook delivery row, and idempotency response commit in one DB transaction; any failure rolls back everything |
 
-## 🛠 Tech Stack
+## Tech Stack
 
 | Area | Technology |
 | --- | --- |
@@ -98,7 +112,7 @@ flowchart LR
 | Testing & linting | pytest, pytest-cov, FastAPI `TestClient`, Ruff, `tsc --noEmit` |
 | Containers | Docker + Docker Compose, nginx:alpine static frontend proxy |
 
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites
 
@@ -182,7 +196,7 @@ python -m ruff format --check .
 python -m alembic upgrade head
 ```
 
-## 🧭 API reference
+## API reference
 
 All JSON money values are **strings** with exactly four decimals (e.g. `"12.3400"`).
 
@@ -215,7 +229,7 @@ All JSON money values are **strings** with exactly four decimals (e.g. `"12.3400
 timestamps outside `REPLAY_WINDOW_SECONDS` (default 300). Outbound deliveries retry with
 exponential backoff (`2^attempt` seconds) up to `WEBHOOK_MAX_ATTEMPTS`.
 
-## 📁 Project Structure
+## Project Structure
 
 ```text
 digital-wallet/
@@ -263,18 +277,18 @@ digital-wallet/
 │           ├── LedgerPanel.tsx
 │           ├── ReconciliationPanel.tsx
 │           └── Panel.tsx
-│
+├── .github/workflows/ci.yml      Pytest, Ruff, and compileall on push / PR
 ├── .gitignore
 └── README.md
 ```
 
-## 🎨 Design
+## Design
 
 I kept the dashboard simple: a dark sidebar, neutral surfaces, fixed-4-decimal money
 values, and Recharts views of balances and ledger activity. TanStack Query handles
 caching and refreshes the data after each mutation.
 
-## 🧪 Tools by aspect
+## Tools by aspect
 
 | Aspect | Tool / technology | Role in this project |
 | --- | --- | --- |
@@ -294,7 +308,7 @@ caching and refreshes the data after each mutation.
 | Observability | Prometheus text `/metrics` counters + `X-Request-ID` + `X-Process-Time-Ms` + `/health` | Request, transfer, reconciliation and webhook counters; per-request tracing header |
 | Containerization | Docker + Docker Compose (nginx:alpine static frontend proxy) | Reproducible postgres/redis/backend/frontend stack, healthchecks, named volume |
 
-## 🩺 Troubleshooting
+## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
@@ -309,7 +323,7 @@ caching and refreshes the data after each mutation.
 | `422` on `amount` | Send money as a decimal string like `"25.5000"` or an integer, never a JSON float. |
 | `ModuleNotFoundError: No module named 'app'` | Run `python -m pytest` / `python -m uvicorn` from inside `backend/`. |
 
-## 🗺 Roadmap
+## Roadmap
 
 - Multi-currency FX conversion with locked exchange rates
 - Double-entry journal export and audit trail search
@@ -318,14 +332,14 @@ caching and refreshes the data after each mutation.
 - WebSocket / SSE live balance updates
 - Deployment guide (Render / Railway / Fly.io)
 
-## 👤 Author
+## Author
 
 **Thanduri Adithya** — [@adithyathanduri7](https://github.com/adithyathanduri7)
 
 Built as a personal learning project to explore ledger correctness, database locking,
 idempotency, and full-stack API design.
 
-## 🤝 Contributing
+## Contributing
 
 This is my personal project, and I'm happy to get suggestions or bug reports. Open an
 issue if something breaks or if there's a feature you'd like to see. If you want to

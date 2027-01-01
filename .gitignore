@@ -15,8 +15,7 @@ frontend/dist/
 ALL_FILES.md
 *.egg-info/
 
-# Keep the GitHub repo root minimal (backend/, frontend/, .gitignore, README.md)
-/.github/
+# Keep the GitHub repo root minimal (backend/, frontend/, .github/, .gitignore, README.md)
 /.vscode/
 /k6/
 /.env.example
