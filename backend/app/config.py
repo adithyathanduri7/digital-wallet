@@ -35,13 +35,17 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     def model_post_init(self, __context: object) -> None:
-        # Vercel/serverless filesystems are read-only except /tmp. Use a writable
-        # SQLite location for zero-config demos, but never override an explicit DB.
-        if os.environ.get("VERCEL"):
-            db = (self.database_url or "").strip()
-            if db in {"", "sqlite:///./wallet.db"} or "@HOST" in db.upper() or "<" in db:
-                self.database_url = "sqlite:////tmp/wallet.db"
-                self.init_db_on_startup = True
+        # Serverless filesystems are read-only except /tmp. Fall back to a writable
+        # SQLite database when the environment supplies no real database URL.
+        db = (self.database_url or "").strip()
+        upper = db.upper()
+        placeholder = any(token in upper for token in ("@HOST", "<", "YOUR_", "EXAMPLE.COM"))
+        read_only_cwd = not os.access(os.getcwd(), os.W_OK)
+        if db in {"", "sqlite:///./wallet.db"} and (os.environ.get("VERCEL") or read_only_cwd):
+            placeholder = True
+        if placeholder:
+            self.database_url = "sqlite:////tmp/wallet.db"
+            self.init_db_on_startup = True
 
         # Normalize common hosted Postgres URLs to the SQLAlchemy psycopg v3 driver.
         if self.database_url.startswith("postgres://"):
