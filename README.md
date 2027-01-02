@@ -8,8 +8,6 @@ and browse the ledger from a simple dashboard.
 
 **Author:** Thanduri Adithya ([@adithyathanduri7](https://github.com/adithyathanduri7))
 
-**Project showcase:** https://adithyathanduri7.github.io/digital-wallet/ (static overview with architecture and verified API output; the full app runs locally as described below)
-
 ## Contents
 
 - [Overview](#overview)
