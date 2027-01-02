@@ -1,5 +1,6 @@
 """Application configuration loaded from environment / .env."""
 
+import os
 from functools import lru_cache
 from typing import Literal
 
@@ -33,9 +34,25 @@ class Settings(BaseSettings):
     init_db_on_startup: bool = False
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    def model_post_init(self, __context: object) -> None:
+        # Vercel/serverless filesystems are read-only except /tmp. Use a writable
+        # SQLite location for zero-config demos, but never override an explicit DB.
+        if os.environ.get("VERCEL") and self.database_url == "sqlite:///./wallet.db":
+            self.database_url = "sqlite:////tmp/wallet.db"
+            self.init_db_on_startup = True
+
+        # Normalize common hosted Postgres URLs to the SQLAlchemy psycopg v3 driver.
+        if self.database_url.startswith("postgres://"):
+            self.database_url = self.database_url.replace("postgres://", "postgresql+psycopg://", 1)
+        elif self.database_url.startswith("postgresql://") and "+" not in self.database_url.split("://", 1)[0]:
+            self.database_url = self.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
     @property
     def allowed_origins(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        if not origins:
+            return ["*"]
+        return origins
 
     @property
     def is_sqlite(self) -> bool:
