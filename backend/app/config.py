@@ -37,9 +37,11 @@ class Settings(BaseSettings):
     def model_post_init(self, __context: object) -> None:
         # Vercel/serverless filesystems are read-only except /tmp. Use a writable
         # SQLite location for zero-config demos, but never override an explicit DB.
-        if os.environ.get("VERCEL") and self.database_url == "sqlite:///./wallet.db":
-            self.database_url = "sqlite:////tmp/wallet.db"
-            self.init_db_on_startup = True
+        if os.environ.get("VERCEL"):
+            db = (self.database_url or "").strip()
+            if db in {"", "sqlite:///./wallet.db"} or "@HOST" in db.upper() or "<" in db:
+                self.database_url = "sqlite:////tmp/wallet.db"
+                self.init_db_on_startup = True
 
         # Normalize common hosted Postgres URLs to the SQLAlchemy psycopg v3 driver.
         if self.database_url.startswith("postgres://"):
